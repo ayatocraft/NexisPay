@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Nexis Pay</title>
+
+<script src="https://cdn.ably.com/lib/ably.min-1.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode"></script>
+
+<style>
+body{background:#020617;color:#22c55e;text-align:center;font-family:sans-serif}
+.box{border:1px solid #22c55e;margin:15px;padding:15px;border-radius:10px}
+button{padding:10px;background:#22c55e;border:none;border-radius:5px}
+input{padding:8px;margin:5px;border-radius:5px;border:none}
+.full{
+ position:fixed;top:0;left:0;width:100%;height:100%;
+ background:#020617;display:flex;flex-direction:column;
+ justify-content:center;align-items:center;font-size:20px;
+}
+</style>
+</head>
+<body>
+
+<h2>👤 Nexis Pay</h2>
+
+<div class="box">
+<h3>あなたのQR</h3>
+<canvas id="qr"></canvas>
+<p id="uid"></p>
+</div>
+
+<div class="box">
+<h3>送信 相手のQRを読み取ってください</h3>
+<div id="reader" style="width:250px;margin:auto"></div>
+<input id="amount" placeholder="金額">
+<button onclick="prepareSend()">送信</button>
+</div>
+
+<div class="box">
+<h3>履歴</h3>
+<div id="history"></div>
+</div>
+
+<!-- 確認画面 -->
+<div id="confirmScreen" class="full" style="display:none">
+<p id="confirmText"></p>
+<button onclick="doPay()">支払う</button>
+<button onclick="cancel()">キャンセル</button>
+</div>
+
+<script>
+const ably = new Ably.Realtime("YOUR_KEY");
+const channel = ably.channels.get("nexis-pay");
+
+let userId = localStorage.getItem("nexis_id") || "user_"+crypto.randomUUID();
+localStorage.setItem("nexis_id", userId);
+
+let data = JSON.parse(localStorage.getItem("pay")) || {balance:1000,history:[]};
+let targetId=null;
+let pending=null;
+
+/* QR */
+QRCode.toCanvas(qr,userId);
+uid.innerText=userId;
+
+/* QR読み取り */
+const scanner = new Html5Qrcode("reader");
+scanner.start({facingMode:"environment"},{fps:10,qrbox:200},(text)=>{
+ targetId=text;
+});
+
+/* 手動送信 */
+function prepareSend(){
+ const amount=parseInt(amountInput.value);
+ if(!targetId||!amount) return alert("未入力");
+
+ pending={
+  to:targetId,
+  amount:amount,
+  id:crypto.randomUUID(),
+  shop:null
+ };
+
+ confirmText.innerText=`${targetId} に ${amount}pt`;
+ confirmScreen.style.display="flex";
+}
+
+/* 店舗からのリクエスト */
+channel.subscribe("request",(msg)=>{
+ const d=msg.data;
+ if(d.to===userId){
+  pending=d;
+  confirmText.innerText=`${d.shop} に ${d.amount}pt 支払いますか？`;
+  confirmScreen.style.display="flex";
+ }
+});
+
+/* 支払い */
+function doPay(){
+ if(!pending) return;
+
+ if(data.balance<pending.amount){
+  alert("残高不足");
+  return;
+ }
+
+ data.balance-=pending.amount;
+ data.history.push({type:"送信",amount:pending.amount});
+
+ localStorage.setItem("pay",JSON.stringify(data));
+ render();
+
+ channel.publish("pay",{
+  id:pending.id,
+  from:userId,
+  to:pending.to,
+  amount:pending.amount
+ });
+
+ channel.publish("complete",pending);
+
+ confirmScreen.style.display="none";
+ pending=null;
+}
+
+/* キャンセル */
+function cancel(){
+ confirmScreen.style.display="none";
+ pending=null;
+}
+
+/* 受信 */
+channel.subscribe("pay",(msg)=>{
+ const tx=msg.data;
+ if(tx.to===userId){
+  data.balance+=tx.amount;
+  data.history.push({type:"受信",amount:tx.amount});
+  localStorage.setItem("pay",JSON.stringify(data));
+  render();
+ }
+});
+
+/* 表示 */
+function render(){
+ history.innerHTML=data.history.slice().reverse().map(h=>
+  `<p>${h.type} ${h.amount}pt</p>`
+ ).join("");
+}
+render();
+</script>
+
+</body>
+</html>
