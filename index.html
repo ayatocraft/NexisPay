@@ -41,7 +41,10 @@ input{padding:8px;margin:5px;border-radius:5px;border:none}
 <h3>履歴</h3>
 <div id="history"></div>
 </div>
-
+<div class="box">
+<h3>残高</h3>
+<p id="balance"></p>
+</div>
 <!-- 確認画面 -->
 <div id="confirmScreen" class="full" style="display:none">
 <p id="confirmText"></p>
@@ -72,7 +75,7 @@ scanner.start({facingMode:"environment"},{fps:10,qrbox:200},(text)=>{
 
 /* 手動送信 */
 function prepareSend(){
- const amount=parseInt(amountInput.value);
+ const amount = parseInt(document.getElementById("amount").value);
  if(!targetId||!amount) return alert("未入力");
 
  pending={
@@ -143,6 +146,8 @@ channel.subscribe("pay",(msg)=>{
 
 /* 表示 */
 function render(){
+  document.getElementById("balance").innerText =
+  "残高: " + data.balance + "pt";
  history.innerHTML=data.history.slice().reverse().map(h=>
   `<p>${h.type} ${h.amount}pt</p>`
  ).join("");
